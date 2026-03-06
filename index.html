@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blom-detektor (TFJS)</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 20px auto; padding: 0 20px; line-height: 1.6; }
+        .container { border: 1px solid #ddd; padding: 20px; border-radius: 8px; background: #f9f9f9; }
+        #preview { max-width: 300px; margin-top: 10px; display: none; border-radius: 4px; }
+        #debug-console { 
+            background: #222; color: #0f0; padding: 10px; 
+            height: 200px; overflow-y: scroll; font-family: monospace; 
+            font-size: 12px; margin-top: 20px; border-radius: 4px;
+        }
+        .status { font-weight: bold; color: #007bff; }
+        button { padding: 10px 15px; cursor: pointer; background: #28a745; color: white; border: none; border-radius: 4px; }
+        button:disabled { background: #ccc; }
+    </style>
+</head>
+<body>
+
+    <h1>Blom-klassificerare</h1>
+    <div class="container">
+        <p>Status: <span id="status" class="status">Laddar bibliotek...</span></p>
+        
+        <input type="file" id="image-selector" accept="image/*" disabled>
+        <br><br>
+        <img id="preview" alt="Förhandsvisning">
+        <div id="prediction-result"></div>
+    </div>
+
+    <h3>Debug Konsol</h3>
+    <div id="debug-console"></div>
+
+    <script>
+        const statusMsg = document.getElementById('status');
+        const debugConsole = document.getElementById('debug-console');
+        const imageSelector = document.getElementById('image-selector');
+        const preview = document.getElementById('preview');
+        const resultDiv = document.getElementById('prediction-result');
+        
+        let model;
+
+        // Hjälpfunktion för debug-loggning
+        function log(msg) {
+            const time = new Date().toLocaleTimeString();
+            debugConsole.innerHTML += `[${time}] ${msg}<br>`;
+            debugConsole.scrollTop = debugConsole.scrollHeight;
+            console.log(msg);
+        }
+
+        // 1. Ladda modellen
+        async function loadModel() {
+            try {
+                log("Försöker ladda modell från /tfjs_model/model.json...");
+                // Justera sökvägen om du döpt om mappen
+                model = await tf.loadLayersModel('./tfjs_model/model.json');
+                log("✅ Modell laddad framgångsrikt!");
+                statusMsg.innerText = "Modell redo";
+                imageSelector.disabled = false;
+            } catch (err) {
+                log("❌ Fel vid laddning: " + err.message);
+                statusMsg.innerText = "Kunde inte ladda modell.";
+            }
+        }
+
+        // 2. Hantera bilduppladdning
+        imageSelector.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (f) => {
+                preview.src = f.target.result;
+                preview.style.display = 'block';
+                log("Bild laddad till förhandsvisning.");
+                
+                // Kör prediktion när bilden laddats i <img>-taggen
+                preview.onload = () => predict();
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // 3. Prediktionslogik
+        async function predict() {
+            if (!model) return;
+
+            log("Startar prediktion...");
+            
+            // Konvertera bild till tensor
+            const imgTensor = tf.browser.fromPixels(preview)
+                .resizeNearestNeighbor([224, 224]) // Modellen kräver 224x224
+                .toFloat()
+                .div(tf.scalar(255.0)) // Normalisera till [0, 1]
+                .expandDims(); // Lägg till batch-dimension [1, 224, 224, 3]
+
+            log("Bild omvandlad till tensor: " + imgTensor.shape);
+
+            const prediction = await model.predict(imgTensor);
+            const data = await prediction.data();
+            
+            // Hitta index med högst sannolikhet
+            const maxVal = Math.max(...data);
+            const classIdx = data.indexOf(maxVal);
+
+            log(`Resultat: Index ${classIdx} med ${(maxVal * 100).toFixed(2)}% säkerhet`);
+            
+            resultDiv.innerHTML = `<h3>Resultat: Klass ${classIdx} (${(maxVal * 100).toFixed(1)}%)</h3>`;
+            
+            // Städa upp minne
+            imgTensor.dispose();
+            prediction.dispose();
+        }
+
+        loadModel();
+    </script>
+</body>
+</html>
